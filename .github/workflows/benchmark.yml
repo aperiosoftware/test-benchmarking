@@ -21,6 +21,10 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
+    env:
+      # Keep BLAS single-threaded, matching the A/A noise workflow.
+      OPENBLAS_NUM_THREADS: 1
+      OMP_NUM_THREADS: 1
     steps:
 
       - uses: actions/checkout@v7
@@ -35,22 +39,35 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: pip install asv
+        run: pip install asv==0.6.6
 
       - name: Machine config
         run: asv machine --yes
 
+      # On pull requests the base and head are benchmarked in the same asv
+      # call so that --interleave-rounds alternates between them, the same
+      # way the A/A noise workflow measures them.
+      - name: Select commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE_SHA" ]; then
+            git rev-parse "$BASE_SHA" HEAD > hashes.txt
+          else
+            git rev-parse HEAD > hashes.txt
+          fi
+
       - name: Warm up
-        run: asv run --quick --show-stderr HEAD^!
+        run: asv run --quick --show-stderr HASHFILE:hashes.txt
 
       - name: Run benchmarks
-        run: asv run --interleave-rounds --show-stderr HEAD^!
+        run: asv run --interleave-rounds --record-samples --show-stderr HASHFILE:hashes.txt
 
       - name: Compare against base
         if: github.event_name == 'pull_request'
-        run: |
-          asv run --interleave-rounds --show-stderr ${{ github.event.pull_request.base.sha }}^!
-          asv compare ${{ github.event.pull_request.base.sha }} HEAD | tee compare.txt
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: asv compare "$BASE_SHA" HEAD | tee compare.txt
 
       - name: Upload results
         uses: actions/upload-artifact@v4
@@ -60,3 +77,5 @@ jobs:
             compare.txt
             .asv/results
           if-no-files-found: ignore
+          # .asv is a hidden directory, which upload-artifact skips by default.
+          include-hidden-files: true
