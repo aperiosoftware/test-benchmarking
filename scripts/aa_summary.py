@@ -81,12 +81,21 @@ def main(runs_dir, csv_path):
 
     with open(csv_path, "w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["platform", "repeat", "started", "benchmark", "base", "head", "log_ratio"])
+        writer.writerow(["platform", "repeat", "started", "cpu", "benchmark", "base", "head", "log_ratio"])
         for platform in platforms:
             for run in runs[platform]:
                 for name, ((t1, _), (t2, _)) in sorted(run["pairs"].items()):
                     writer.writerow(
-                        [platform, run["meta"]["repeat"], run["meta"]["started"], name, t1, t2, math.log(t2 / t1)]
+                        [
+                            platform,
+                            run["meta"]["repeat"],
+                            run["meta"]["started"],
+                            run["meta"].get("cpu", ""),
+                            name,
+                            t1,
+                            t2,
+                            math.log(t2 / t1),
+                        ]
                     )
 
     # rms[platform][name] is the RMS of log(head/base) across runs. The true
