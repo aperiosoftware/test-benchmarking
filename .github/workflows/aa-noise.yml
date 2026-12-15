@@ -37,19 +37,16 @@ jobs:
         include:
           - platform: hosted
             runner: ubuntu-latest
-          # Temporary stand-in until the self-hosted runner is set up; restore
-          # the commented-out line below to switch back.
           - platform: self-hosted
-            runner: ubuntu-latest
-            # runner: [self-hosted, benchmark]
+            runner: [self-hosted, benchmark]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
     env:
       PLATFORM: ${{ matrix.platform }}
-      # Keep BLAS single-threaded so hosted (multi-core) and self-hosted
-      # (pinned to one core) run the same work.
+      # Keep BLAS single-threaded so runners with different core counts run
+      # the same work.
       OPENBLAS_NUM_THREADS: 1
       OMP_NUM_THREADS: 1
     steps:
@@ -62,7 +59,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install asv
-        run: python -m pip install asv virtualenv
+        run: python -m pip install asv==0.6.6 virtualenv
 
       - name: Create empty commit and reset asv state
         run: |
@@ -77,13 +74,11 @@ jobs:
         run: |
           nproc
           lscpu | grep "Model name"
-          echo "isolated: $(cat /sys/devices/system/cpu/isolated 2>/dev/null)"
-          echo "benchmark core: ${BENCH_CPU:-not set}"
 
       - name: Run benchmarks
         run: |
           echo "STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
-          ${BENCH_CPU:+taskset -c "$BENCH_CPU"} asv run --interleave-rounds --record-samples \
+          asv run --interleave-rounds --record-samples \
             --show-stderr --machine "$PLATFORM" HASHFILE:hashes.txt
 
       - name: Compare
@@ -97,6 +92,7 @@ jobs:
           jq -n --arg platform "$PLATFORM" --argjson repeat ${{ matrix.repeat }} \
             --arg base "$(git rev-parse HEAD~1)" --arg head "$(git rev-parse HEAD)" \
             --arg started "$STARTED" --arg runner "$RUNNER_NAME" \
+            --arg cpu "$(lscpu | sed -n 's/^Model name: *//p')" \
             '$ARGS.named' > aa-run/meta.json
 
       - uses: actions/upload-artifact@v4
@@ -106,7 +102,9 @@ jobs:
 
   summary:
     needs: aa
-    if: always()
+    # Summarize whatever runs completed, even if some failed, but not after
+    # the workflow is cancelled.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -117,8 +115,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      # aa_summary.py imports asv's private comparison rule, so keep this pin
+      # in step with the one in the aa job.
       - name: Install asv
-        run: python -m pip install asv
+        run: python -m pip install asv==0.6.6
 
       - uses: actions/download-artifact@v4
         with:
