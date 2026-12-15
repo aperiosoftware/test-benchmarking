@@ -114,7 +114,13 @@ def main(runs_dir, csv_path):
             median_time[platform][name] = statistics.median(base[0] for base, _ in pairs)
             flagged[platform][name] = (sum(asv_flags(base, head, FACTORS[0]) for base, head in pairs), len(pairs))
 
+    # A platform whose runs all failed has nothing to summarize.
+    platforms = [p for p in platforms if rms[p]]
+
     print("# A/A benchmark noise\n")
+    if not platforms:
+        print("No completed runs to summarize.")
+        return
     print("Each run compares a commit with an empty commit on top of it, so any reported change is a false positive.\n")
 
     print("## Overall\n")

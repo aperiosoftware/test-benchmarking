@@ -102,7 +102,9 @@ jobs:
 
   summary:
     needs: aa
-    if: always()
+    # Summarize whatever runs completed, even if some failed, but not after
+    # the workflow is cancelled.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
